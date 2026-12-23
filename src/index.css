@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --primary: #073630;
+  --primary-mid: #0D7A65;
+  --primary-mint: #67D5B5;
+  --primary-mint-soft: #E4F6EF;
+  --coral-accent: #F07D5A;
+  --coral-soft: #FDECE6;
+  --accent-gold: #C9A24B;
+
+  --bg-canvas: #E6EFEA;
+  --bg-shell: #FAFBF9;
+  --bg-card: #FFFFFF;
+  --text-main: #0F2420;
+  --text-muted: #5F736E;
+  --border-subtle: #E2EAE6;
+
+  --pos-zakat: #16A34A;
+  --pos-infaq: #2563EB;
+  --pos-shadaqah: #D97706;
+  --pos-keluar: #DC2626;
+}
+
+[data-theme="dark"],
+.dark {
+  --bg-canvas: #081210;
+  --bg-shell: #0E1C19;
+  --bg-card: #142622;
+  --text-main: #ECF5F2;
+  --text-muted: #8FA8A1;
+  --border-subtle: #213B35;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-main);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-main);
+    margin: 0;
+    min-height: 100vh;
+  }
+}
+
+.font-arabic {
+  font-family: 'Amiri', Georgia, serif;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Latar belakang organik halus ala desain referensi */
+.canvas-ambient {
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(103, 213, 181, 0.25) 0%, transparent 38%),
+    radial-gradient(circle at 88% 8%, rgba(240, 125, 90, 0.16) 0%, transparent 36%),
+    radial-gradient(circle at 8% 92%, rgba(103, 213, 181, 0.22) 0%, transparent 40%);
+}
+
+/* Motif geometris Islami tipis */
+.islamic-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2367D5B5' stroke-width='0.75' stroke-opacity='0.14'%3E%3Cpath d='M30 5 L37 23 L55 30 L37 37 L30 55 L23 37 L5 30 L23 23 Z'/%3E%3Ccircle cx='30' cy='30' r='11'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 60px 60px;
+}
+
+/* Print stylesheet untuk Kuitansi Digital & Laporan Transparansi */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-surface {
+    position: static !important;
+    box-shadow: none !important;
+    border: 1px solid #CBD5E1 !important;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 16px !important;
+  }
+}
+
+@media screen {
+  .print-only {
+    display: none;
+  }
+}

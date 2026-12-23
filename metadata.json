@@ -1,0 +1,6 @@
+{
+  "name": "Sistem ZIS Ulul Albab",
+  "description": "Sistem Manajemen Zakat, Infaq, dan Shadaqah (ZIS) TPQ / Pesantren Ulul Albab — Yayasan Adrikma Ulul Albab, Cileungsi - Bogor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
