@@ -623,15 +623,173 @@ async function computeStats() {
 }
 
 // -----------------------------------------------------------------------------
+// Auto-Bootstrap Schema & Seed Data for Empty Neon PostgreSQL Databases
+// -----------------------------------------------------------------------------
+async function seedNeonFromInitialStore() {
+  const initial = createInitialStore();
+  for (const u of initial.users) {
+    await sql`
+      INSERT INTO users (id, username, password_hash, nama_lengkap, role)
+      VALUES (${u.id}, ${u.username}, ${u.password_hash}, ${u.nama_lengkap}, ${u.role})
+      ON CONFLICT (id) DO NOTHING
+    `;
+  }
+  for (const d of initial.donatur) {
+    await sql`
+      INSERT INTO donatur (id, nama_donatur, tipe, no_wa, alamat, user_id)
+      VALUES (${d.id}, ${d.nama_donatur}, ${d.tipe}, ${d.no_wa}, ${d.alamat}, ${d.user_id})
+      ON CONFLICT (id) DO NOTHING
+    `;
+  }
+  for (const t of initial.transaksiMasuk) {
+    await sql`
+      INSERT INTO transaksi_zis_masuk (id, kode_kuitansi, donatur_id, jenis_dana, nominal, metode_bayar, keterangan, dicatat_oleh, tanggal_transaksi)
+      VALUES (${t.id}, ${t.kode_kuitansi}, ${t.donatur_id}, ${t.jenis_dana}, ${t.nominal}, ${t.metode_bayar}, ${t.keterangan}, ${t.dicatat_oleh}, ${t.tanggal_transaksi}::date)
+      ON CONFLICT (id) DO NOTHING
+    `;
+  }
+  for (const p of initial.penyaluran) {
+    await sql`
+      INSERT INTO penyaluran_zis (id, kode_penyaluran, nama_penerima, asnaf_kategori, sumber_dana, nominal, keterangan, status, disetujui_oleh, tanggal_penyaluran)
+      VALUES (${p.id}, ${p.kode_penyaluran}, ${p.nama_penerima}, ${p.asnaf_kategori}, ${p.sumber_dana}, ${p.nominal}, ${p.keterangan}, ${p.status}, ${p.disetujui_oleh}, ${p.tanggal_penyaluran}::date)
+      ON CONFLICT (id) DO NOTHING
+    `;
+  }
+  await sql`SELECT setval('users_id_seq', (SELECT COALESCE(MAX(id), 1) FROM users))`;
+  await sql`SELECT setval('donatur_id_seq', (SELECT COALESCE(MAX(id), 1) FROM donatur))`;
+  await sql`SELECT setval('transaksi_zis_masuk_id_seq', (SELECT COALESCE(MAX(id), 1) FROM transaksi_zis_masuk))`;
+  await sql`SELECT setval('penyaluran_zis_id_seq', (SELECT COALESCE(MAX(id), 1) FROM penyaluran_zis))`;
+}
+
+let neonInitDone = false;
+let neonInitPromise: Promise<void> | null = null;
+
+async function ensureNeonReady(): Promise<void> {
+  if (!isNeonConfigured() || neonInitDone) return;
+  if (neonInitPromise) return neonInitPromise;
+
+  neonInitPromise = (async () => {
+    try {
+      await sql`
+        CREATE TABLE IF NOT EXISTS users (
+          id SERIAL PRIMARY KEY,
+          username VARCHAR(64) NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          nama_lengkap VARCHAR(150) NOT NULL,
+          role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'amil', 'kepsek', 'donatur')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_users_role ON users(role)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS donatur (
+          id SERIAL PRIMARY KEY,
+          nama_donatur VARCHAR(150) NOT NULL,
+          tipe VARCHAR(20) NOT NULL CHECK (tipe IN ('perorangan', 'instansi', 'hamba_allah')),
+          no_wa VARCHAR(30),
+          alamat TEXT,
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_donatur_user_id ON donatur(user_id)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_donatur_tipe ON donatur(tipe)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS transaksi_zis_masuk (
+          id SERIAL PRIMARY KEY,
+          kode_kuitansi VARCHAR(32) NOT NULL UNIQUE,
+          donatur_id INTEGER NOT NULL REFERENCES donatur(id) ON DELETE RESTRICT,
+          jenis_dana VARCHAR(20) NOT NULL CHECK (jenis_dana IN ('zakat_fitrah', 'zakat_maal', 'infaq', 'shadaqah')),
+          nominal NUMERIC(15, 2) NOT NULL CHECK (nominal > 0),
+          metode_bayar VARCHAR(20) NOT NULL CHECK (metode_bayar IN ('tunai', 'transfer_bank', 'qris')),
+          keterangan TEXT,
+          dicatat_oleh INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          tanggal_transaksi DATE NOT NULL DEFAULT CURRENT_DATE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_zis_masuk_jenis_tanggal ON transaksi_zis_masuk(jenis_dana, tanggal_transaksi DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_zis_masuk_donatur ON transaksi_zis_masuk(donatur_id)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_zis_masuk_tanggal ON transaksi_zis_masuk(tanggal_transaksi DESC)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS penyaluran_zis (
+          id SERIAL PRIMARY KEY,
+          kode_penyaluran VARCHAR(32) NOT NULL UNIQUE,
+          nama_penerima VARCHAR(180) NOT NULL,
+          asnaf_kategori VARCHAR(30) NOT NULL CHECK (
+            asnaf_kategori IN (
+              'fakir_miskin',
+              'fisabilillah',
+              'gharim',
+              'ibnu_sabil',
+              'beasiswa_santri',
+              'operasional_tpq'
+            )
+          ),
+          sumber_dana VARCHAR(20) NOT NULL CHECK (sumber_dana IN ('zakat_fitrah', 'zakat_maal', 'infaq', 'shadaqah')),
+          nominal NUMERIC(15, 2) NOT NULL CHECK (nominal > 0),
+          keterangan TEXT,
+          status VARCHAR(20) NOT NULL DEFAULT 'menunggu_acc' CHECK (status IN ('menunggu_acc', 'disetujui', 'disalurkan')),
+          disetujui_oleh INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          tanggal_penyaluran DATE NOT NULL DEFAULT CURRENT_DATE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_penyaluran_sumber_status ON penyaluran_zis(sumber_dana, status)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_penyaluran_tanggal ON penyaluran_zis(tanggal_penyaluran DESC)`;
+
+      const existingUsers = await sql`SELECT COUNT(*)::int AS cnt FROM users`;
+      if (Number(existingUsers[0]?.cnt || 0) === 0) {
+        await seedNeonFromInitialStore();
+        console.log('Neon PostgreSQL tables & initial ZIS Ulul Albab seed initialized.');
+      }
+
+      neonInitDone = true;
+    } catch (err) {
+      neonInitPromise = null;
+      throw err;
+    }
+  })();
+
+  return neonInitPromise;
+}
+
+// -----------------------------------------------------------------------------
 // Express Application Setup
 // -----------------------------------------------------------------------------
 async function startServer() {
+  if (isNeonConfigured()) {
+    try {
+      await ensureNeonReady();
+    } catch (err) {
+      console.error('Initial Neon bootstrap warning (will retry on first request):', err);
+    }
+  }
+
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
   // Healthcheck
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, database: isNeonConfigured() ? 'neon' : 'preview_memory' });
+  });
+
+  // Ensure Neon tables & seed are ready before handling data API requests
+  app.use('/api', async (_req, res, next) => {
+    if (!isNeonConfigured() || neonInitDone) {
+      next();
+      return;
+    }
+    try {
+      await ensureNeonReady();
+      next();
+    } catch (err) {
+      console.error('Neon schema initialization error:', err);
+      res.status(500).json({ error: 'Gagal menyiapkan skema database Neon PostgreSQL.' });
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -1602,42 +1760,9 @@ async function startServer() {
     async (_req: AuthenticatedRequest, res: Response) => {
       try {
         if (isNeonConfigured()) {
-          const seedPath = path.resolve(__dirname, 'seed.sql');
-          if (!fs.existsSync(seedPath)) {
-            res.status(404).json({ error: 'File seed.sql tidak ditemukan.' });
-            return;
-          }
-          // Execute clean deterministic seed via parameterized statements
+          await ensureNeonReady();
           await sql`TRUNCATE TABLE penyaluran_zis, transaksi_zis_masuk, donatur, users RESTART IDENTITY CASCADE`;
-          const initial = createInitialStore();
-          for (const u of initial.users) {
-            await sql`
-              INSERT INTO users (id, username, password_hash, nama_lengkap, role)
-              VALUES (${u.id}, ${u.username}, ${u.password_hash}, ${u.nama_lengkap}, ${u.role})
-            `;
-          }
-          for (const d of initial.donatur) {
-            await sql`
-              INSERT INTO donatur (id, nama_donatur, tipe, no_wa, alamat, user_id)
-              VALUES (${d.id}, ${d.nama_donatur}, ${d.tipe}, ${d.no_wa}, ${d.alamat}, ${d.user_id})
-            `;
-          }
-          for (const t of initial.transaksiMasuk) {
-            await sql`
-              INSERT INTO transaksi_zis_masuk (id, kode_kuitansi, donatur_id, jenis_dana, nominal, metode_bayar, keterangan, dicatat_oleh, tanggal_transaksi)
-              VALUES (${t.id}, ${t.kode_kuitansi}, ${t.donatur_id}, ${t.jenis_dana}, ${t.nominal}, ${t.metode_bayar}, ${t.keterangan}, ${t.dicatat_oleh}, ${t.tanggal_transaksi}::date)
-            `;
-          }
-          for (const p of initial.penyaluran) {
-            await sql`
-              INSERT INTO penyaluran_zis (id, kode_penyaluran, nama_penerima, asnaf_kategori, sumber_dana, nominal, keterangan, status, disetujui_oleh, tanggal_penyaluran)
-              VALUES (${p.id}, ${p.kode_penyaluran}, ${p.nama_penerima}, ${p.asnaf_kategori}, ${p.sumber_dana}, ${p.nominal}, ${p.keterangan}, ${p.status}, ${p.disetujui_oleh}, ${p.tanggal_penyaluran}::date)
-            `;
-          }
-          await sql`SELECT setval('users_id_seq', (SELECT COALESCE(MAX(id), 1) FROM users))`;
-          await sql`SELECT setval('donatur_id_seq', (SELECT COALESCE(MAX(id), 1) FROM donatur))`;
-          await sql`SELECT setval('transaksi_zis_masuk_id_seq', (SELECT COALESCE(MAX(id), 1) FROM transaksi_zis_masuk))`;
-          await sql`SELECT setval('penyaluran_zis_id_seq', (SELECT COALESCE(MAX(id), 1) FROM penyaluran_zis))`;
+          await seedNeonFromInitialStore();
           res.json({ reset: true });
           return;
         }
