@@ -1,19 +1,22 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import { isNeonConfigured, sql } from './lib/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 
-// Ephemeral fallback secret for signing session tokens when SESSION_SECRET is unset
+// Ephemeral or deterministic fallback secret for signing session tokens when SESSION_SECRET is unset
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
     ? process.env.SESSION_SECRET
+    : process.env.DATABASE_URL
+    ? crypto
+        .createHmac('sha256', 'zis-ulul-albab-session-v1')
+        .update(process.env.DATABASE_URL)
+        .digest('hex')
     : crypto.randomBytes(32).toString('hex');
 
 const VALID_ROLES = ['admin', 'amil', 'kepsek', 'donatur'] as const;
@@ -758,17 +761,9 @@ async function ensureNeonReady(): Promise<void> {
 }
 
 // -----------------------------------------------------------------------------
-// Express Application Setup
+// Express Application Setup (Shared between Local Dev & Vercel Serverless)
 // -----------------------------------------------------------------------------
-async function startServer() {
-  if (isNeonConfigured()) {
-    try {
-      await ensureNeonReady();
-    } catch (err) {
-      console.error('Initial Neon bootstrap warning (will retry on first request):', err);
-    }
-  }
-
+export function createApiApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
@@ -1776,11 +1771,26 @@ async function startServer() {
     }
   );
 
+  return app;
+}
+
+async function startServer() {
+  if (isNeonConfigured()) {
+    try {
+      await ensureNeonReady();
+    } catch (err) {
+      console.error('Initial Neon bootstrap warning (will retry on first request):', err);
+    }
+  }
+
+  const app = createApiApp();
+
   // ---------------------------------------------------------------------------
-  // Vite Middleware (Dev) or Static Assets (Production)
+  // Vite Middleware (Dev) or Static Assets (Production Standalone)
   // ---------------------------------------------------------------------------
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1799,4 +1809,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+  startServer();
+}
