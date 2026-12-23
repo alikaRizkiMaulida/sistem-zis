@@ -176,7 +176,7 @@ export default function App() {
       const res = await fetch(url, { ...options, headers });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Terjadi kesalahan pada server.');
+        throw new Error(data.error || `Gagal terhubung ke API (${res.status}).`);
       }
       return data as T;
     },
